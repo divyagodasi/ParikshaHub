@@ -2,10 +2,12 @@
   "name": "backend",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "dist/src/server.js",
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run tests",
     "dev": "tsx src/server.ts",
+    "build": "prisma generate && tsc",
+    "start": "node dist/src/server.js",
     "postinstall": "prisma skills sync || exit 0"
   },
   "keywords": [],

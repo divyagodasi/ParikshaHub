@@ -6,3 +6,10 @@ node_modules
 # Local AI assistant files
 .claude/
 **/.claude/
+!.env.example
+# TypeScript build output
+dist/
+*.js
+*.js.map
+*.d.ts
+*.d.ts.map
