@@ -1,0 +1,270 @@
+
+openapi: 3.0.3
+
+info:
+  title: ParikshaHub API
+  description: API documentation for the ParikshaHub examination management platform.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:5000
+    description: Local development server
+
+paths:
+  /health:
+    get:
+      summary: Check backend health
+      responses:
+        "200":
+          description: Backend is running
+
+  /api/candidates/register:
+    post:
+      summary: Register a candidate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - fullName
+                - email
+                - phone
+                - dateOfBirth
+              properties:
+                fullName:
+                  type: string
+                  example: Valid Candidate
+                email:
+                  type: string
+                  format: email
+                  example: valid.candidate@example.com
+                phone:
+                  type: string
+                  example: "9123456781"
+                dateOfBirth:
+                  type: string
+                  format: date
+                  example: "2002-05-15"
+      responses:
+        "201":
+          description: Candidate registered
+        "400":
+          description: Invalid candidate data
+
+  /api/candidates:
+    get:
+      summary: Get all candidates
+      responses:
+        "200":
+          description: Candidate list returned
+
+  /api/candidates/{id}:
+    get:
+      summary: Get candidate by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Candidate found
+        "404":
+          description: Candidate not found
+
+    put:
+      summary: Update candidate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Candidate updated
+        "404":
+          description: Candidate not found
+
+    delete:
+      summary: Delete candidate
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Candidate deleted
+        "404":
+          description: Candidate not found
+
+  /api/payments/create:
+    post:
+      summary: Create a payment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - candidateId
+                - amount
+                - idempotencyKey
+              properties:
+                candidateId:
+                  type: string
+                  format: uuid
+                amount:
+                  type: number
+                  example: 500
+                idempotencyKey:
+                  type: string
+                  example: PAYMENT-001
+      responses:
+        "201":
+          description: Payment created
+        "200":
+          description: Existing payment returned
+        "400":
+          description: Invalid payment request
+        "409":
+          description: Idempotency conflict
+
+  /api/payments/callback:
+    post:
+      summary: Process payment gateway callback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - paymentId
+                - status
+                - providerTransactionId
+              properties:
+                paymentId:
+                  type: string
+                  format: uuid
+                status:
+                  type: string
+                  enum:
+                    - SUCCESS
+                    - FAILED
+                providerTransactionId:
+                  type: string
+      responses:
+        "200":
+          description: Callback processed
+        "400":
+          description: Invalid callback
+        "404":
+          description: Payment not found
+        "409":
+          description: Payment state conflict
+
+  /api/payments/{id}:
+    get:
+      summary: Get payment details and refund
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Payment details returned
+        "404":
+          description: Payment not found
+
+  /api/payments/{id}/refund:
+    post:
+      summary: Create a refund request
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - idempotencyKey
+              properties:
+                idempotencyKey:
+                  type: string
+                  example: REFUND-001
+      responses:
+        "201":
+          description: Refund created
+        "200":
+          description: Existing refund returned
+        "400":
+          description: Invalid refund request
+        "404":
+          description: Payment not found
+        "409":
+          description: Refund conflict
+
+  /api/payments/refund-callback:
+    post:
+      summary: Process refund gateway callback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - refundId
+                - status
+                - providerRefundId
+              properties:
+                refundId:
+                  type: string
+                  format: uuid
+                status:
+                  type: string
+                  enum:
+                    - SUCCESS
+                    - FAILED
+                providerRefundId:
+                  type: string
+      responses:
+        "200":
+          description: Refund callback processed
+        "400":
+          description: Invalid callback
+        "404":
+          description: Refund not found
+        "409":
+          description: Refund state conflict
+
+  /api/failed-jobs/{jobId}/retry:
+    post:
+      summary: Retry a failed payment job
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Retry job created or already exists
+        "404":
+          description: Failed job not found
