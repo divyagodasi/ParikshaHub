@@ -90,7 +90,6 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: parikshahub-outbox-worker
     environment: *backend-env
     command: ["node", "dist/src/workers/outbox.worker.js"]
     depends_on:
@@ -101,7 +100,6 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: parikshahub-payment-worker
     environment: *backend-env
     command: ["node", "dist/src/workers/payment.worker.js"]
     depends_on:
@@ -112,7 +110,6 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: parikshahub-admit-card-worker
     environment: *backend-env
     command: ["node", "dist/src/workers/admit-card.worker.js"]
     depends_on:
@@ -125,7 +122,6 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: parikshahub-notification-worker
     environment: *backend-env
     command: ["node", "dist/src/workers/notification.worker.js"]
     depends_on:
@@ -138,7 +134,6 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: parikshahub-scanning-hub-worker
     environment: *backend-env
     command: ["node", "dist/src/workers/scanning-hub.worker.js"]
     depends_on:
@@ -151,7 +146,6 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: parikshahub-department-worker
     environment: *backend-env
     command: ["node", "dist/src/workers/department.worker.js"]
     depends_on:

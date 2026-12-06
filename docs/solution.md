@@ -111,15 +111,15 @@ A local result lookup load test was executed against the running API.
 Configuration:
 - Total requests: 100
 - Concurrency: 10
-- Existing result records used: 8
+- Available result records: 12
 
 Measured results:
 - Successful requests: 100
 - Failed requests: 0
-- Average response time: 166.53 ms
-- P50: 37.91 ms
-- P95: 1296.89 ms
-- Throughput: 58.49 requests/second
+- Average response time: 121.00 ms
+- P50: 49.03 ms
+- P95: 689.75 ms
+- Throughput: 78.59 requests/second
 - HTTP status: 200 for all requests
 
 These measurements represent a local scaled-down test, not the full target workload.

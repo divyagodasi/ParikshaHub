@@ -46,13 +46,14 @@ paths:
                 dateOfBirth:
                   type: string
                   format: date
-                  example: "2002-05-15
-"
+                  example: "2002-05-15"
       responses:
         "201":
           description: Candidate registered
         "400":
           description: Invalid candidate data
+        "409":
+          description: Email or phone already registered
 
   /api/candidates:
     get:
@@ -278,3 +279,310 @@ paths:
           description: Retry job created or already exists
         "404":
           description: Failed job not found
+
+  /api/allocations/centres:
+    post:
+      summary: Create an exam centre
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, district, capacity]
+              properties:
+                name:
+                  type: string
+                district:
+                  type: string
+                capacity:
+                  type: integer
+                  minimum: 1
+                accessibleCapacity:
+                  type: integer
+                  minimum: 0
+                  default: 0
+      responses:
+        "201":
+          description: Exam centre created
+        "400":
+          description: Invalid centre details
+
+  /api/allocations/allocate:
+    post:
+      summary: Allocate candidates to exam centres
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [candidateIds, shift]
+              properties:
+                candidateIds:
+                  type: array
+                  items:
+                    type: string
+                shift:
+                  type: integer
+                  enum: [1, 2, 3]
+      responses:
+        "201":
+          description: Candidates allocated
+        "400":
+          description: Invalid allocation request
+        "404":
+          description: Candidate not found
+        "409":
+          description: Allocation conflict or insufficient capacity
+
+  /api/admit-cards/generate-batch:
+    post:
+      summary: Queue admit-card generation for eligible candidates
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cursor:
+                  type: string
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 500
+                  default: 500
+      responses:
+        "202":
+          description: Admit-card jobs submitted
+        "200":
+          description: No more eligible candidates
+        "400":
+          description: Invalid batch parameters
+
+  /api/scans/batches:
+    post:
+      summary: Create or resume a scan batch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [batchKey, totalSheets]
+              properties:
+                batchKey:
+                  type: string
+                totalSheets:
+                  type: integer
+                  minimum: 1
+                  maximum: 500
+      responses:
+        "201":
+          description: Scan batch created
+        "200":
+          description: Existing batch resumed
+        "400":
+          description: Invalid batch details
+        "409":
+          description: Batch key conflict
+
+  /api/scans/batches/{batchId}/sheets/{sheetNumber}:
+    put:
+      summary: Upload or safely retry a scan sheet
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: sheetNumber
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fileBase64]
+              properties:
+                fileBase64:
+                  type: string
+                  description: Base64-encoded sheet content
+      responses:
+        "201":
+          description: Sheet uploaded
+        "200":
+          description: Duplicate sheet ignored
+        "400":
+          description: Invalid sheet upload
+        "404":
+          description: Scan batch not found
+        "409":
+          description: Upload conflict
+
+  /api/scans/batches/{batchId}:
+    get:
+      summary: Get scan batch progress and missing sheets
+      parameters:
+        - name: batchId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Batch status returned
+        "404":
+          description: Scan batch not found
+
+  /api/results:
+    post:
+      summary: Create an exam with questions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, questions]
+              properties:
+                name:
+                  type: string
+                questions:
+                  type: array
+                  items:
+                    type: object
+                    required: [questionNumber, marks]
+                    properties:
+                      questionNumber:
+                        type: integer
+                      marks:
+                        type: integer
+      responses:
+        "201":
+          description: Exam created
+        "400":
+          description: Invalid exam details
+
+  /api/results/{examId}/answers:
+    post:
+      summary: Save or update candidate answers
+      parameters:
+        - name: examId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [candidateId, answers]
+              properties:
+                candidateId:
+                  type: string
+                answers:
+                  type: array
+                  items:
+                    type: object
+                    required: [questionNumber, selectedOption]
+                    properties:
+                      questionNumber:
+                        type: integer
+                      selectedOption:
+                        type: string
+      responses:
+        "200":
+          description: Candidate answers saved
+        "400":
+          description: Invalid answers
+        "404":
+          description: Exam or candidate not found
+
+  /api/results/{examId}/answer-key/revisions:
+    post:
+      summary: Create an answer-key revision
+      parameters:
+        - name: examId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [questionNumber, isDropped]
+                    properties:
+                      questionNumber:
+                        type: integer
+                      correctOption:
+                        type: string
+                      isDropped:
+                        type: boolean
+      responses:
+        "201":
+          description: Answer-key revision created
+        "400":
+          description: Invalid answer-key items
+        "404":
+          description: Exam not found
+
+  /api/results/{examId}/answer-key/revisions/{revisionId}/publish:
+    post:
+      summary: Publish answer key and recalculate candidate results
+      parameters:
+        - name: examId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: revisionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Answer key published and results recalculated
+        "400":
+          description: No valid questions available for scoring
+        "404":
+          description: Revision not found
+        "409":
+          description: Revision publication conflict
+
+  /api/results/{examId}/results/{candidateId}:
+    get:
+      summary: Get candidate result and revision history
+      parameters:
+        - name: examId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: candidateId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Candidate result and revision history returned
+        "404":
+          description: Result not found
