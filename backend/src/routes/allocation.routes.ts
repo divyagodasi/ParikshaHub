@@ -5,11 +5,21 @@ import prisma from "../db";
 const router = Router();
 
 function isSerializationConflict(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  const err = error as {
+    code?: unknown;
+    originalCode?: unknown;
+    cause?: unknown;
+  };
+
   return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === "P2034"
+    err.code === "P2034" ||
+    err.code === "40001" ||
+    err.originalCode === "40001" ||
+    isSerializationConflict(err.cause)
   );
 }
 

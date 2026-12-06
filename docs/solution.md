@@ -1,137 +1,143 @@
-
 # ParikshaHub – Solution Design
 
 ## 1. Project Overview
 
-ParikshaHub is a scaled-down recruitment examination management platform demonstrating candidate registration, payment and refund processing, centre allocation, admit-card generation, scan-batch tracking, and answer-key revision workflows.
+ParikshaHub is a scaled-down examination management platform demonstrating candidate registration, payment and refund processing, centre allocation, admit-card generation, scan tracking, and result recalculation.
 
-The backend uses Node.js, Express, TypeScript, PostgreSQL, Prisma, Redis, BullMQ, and MinIO.
-
-The design focuses on data consistency, idempotency, asynchronous processing, retry handling, and traceable result revisions.
+The implementation focuses on data consistency, idempotency, asynchronous processing, fault handling, and traceable result revisions.
 
 ## 2. Technology Stack
 
-- Backend: Node.js, Express.js, TypeScript
-- Database: PostgreSQL
-- ORM: Prisma
-- Queue: BullMQ
-- Message Broker: Redis
-- Object Storage: MinIO
-- PDF Generation: PDFKit
-- Validation: Zod
-- Testing: Vitest and Supertest
-- Containerization: Docker Compose
+- Node.js, Express.js, TypeScript
+- PostgreSQL and Prisma
+- Redis and BullMQ
+- MinIO object storage
+- PDFKit
+- Zod
+- Vitest and Supertest
+- Docker Compose
 
 ## 3. Architecture
 
-The platform follows a modular backend architecture.
+The platform contains:
 
-Main components:
+- Candidate, Payment, Refund and Allocation APIs.
+- Admit Card API and background worker.
+- Scan API and Scanning Hub simulator worker.
+- Result API and result recalculation workflow.
+- Transactional Outbox worker.
+- Payment worker.
+- SMS and WhatsApp notification simulator.
+- Department endpoint simulator.
+- PostgreSQL, Redis/BullMQ and MinIO.
 
-- Candidate API – manages candidate registration and records.
-- Payment and Refund APIs – manage payment creation, callbacks, and refunds.
-- Allocation API – allocates candidates to examination centres while respecting capacity and accessibility constraints.
-- Admit Card API and Worker – enqueue generation requests and generate PDF admit cards.
-- Scan API – tracks scan batches, uploaded sheets, checksums, and missing sheets.
-- Result API – manages exams, candidate answers, answer-key revisions, and result recalculation.
-- Outbox Worker – publishes pending database events to BullMQ.
-- Payment Worker – processes payment jobs asynchronously.
-- PostgreSQL – stores application and examination data.
-- Redis/BullMQ – manages background jobs.
-- MinIO – stores generated admit cards and uploaded scan objects.
+Workers communicate asynchronously through Redis-backed BullMQ queues.
 
-## 4. Transactional Outbox and Background Processing
+## 4. Transactional Outbox
 
-When a payment is created:
+Payment creation and outbox event creation happen in the same database transaction.
 
-1. A database transaction creates the payment record.
-2. The same transaction creates a payment-created outbox event.
-3. The Outbox Worker reads pending events.
-4. The worker publishes corresponding jobs to BullMQ.
-5. After successful queue insertion, the event is marked processed.
+1. Payment record is created.
+2. Payment-created event is stored in the outbox.
+3. Outbox worker reads pending events.
+4. A BullMQ job is created.
+5. The outbox event is marked processed.
 
-This reduces the risk of payment records and event publication becoming inconsistent.
-
-BullMQ workers process background jobs with configured retry and failure handling.
+This reduces inconsistencies between database transactions and background job publishing.
 
 ## 5. Idempotency and Data Consistency
 
-The implementation includes:
+Implemented mechanisms include:
 
-- Idempotency protection for payment and refund creation.
+- Payment and refund idempotency.
 - Duplicate payment callback protection.
-- Unique constraints for candidate allocation and admit-card records.
-- Deterministic allocation ordering.
-- Capacity and accessibility capacity validation.
-- Duplicate scan upload detection using SHA-256 checksums.
+- Unique constraints for allocations and admit cards.
+- Centre capacity and accessibility validation.
+- SHA-256 scan checksum validation and duplicate detection.
 - Sequential answer-key revisions.
 - Transactional result recalculation and revision history.
+- Bounded retry for allocation serialization conflicts.
 
-## 6. Failure Handling and Recovery
+## 6. Workers and Simulators
 
-- Background jobs use retry policies.
-- Failed payment jobs can be listed through an API.
-- A manual retry endpoint can enqueue a failed job again.
-- Outbox events remain stored in PostgreSQL until processed.
-- Allocation transactions use bounded retries for serialization conflicts.
-- Scan batches track uploaded and missing sheets.
+The project includes:
 
-These mechanisms demonstrate selected failure-handling workflows. Full production crash-recovery and large-scale resilience have not been verified.
+- Outbox worker for event publishing.
+- Payment worker for asynchronous payment processing.
+- Admit-card worker for PDF generation.
+- Notification worker simulating SMS and WhatsApp vendors.
+- Scanning Hub worker simulating scan-sheet receipt.
+- Department worker simulating result submission to a department endpoint.
 
-## 7. Database and Storage Design
+The notification, scanning and department simulators support failure injection through `simulateFailure`.
 
-The database includes models for:
+Normal processing and injected failures were verified through worker logs.
 
-- Candidates
-- Payments and refunds
-- Outbox events
-- Examination centres and allocations
-- Admit cards
-- Scan batches and scan sheets
-- Exams and questions
-- Answer-key revisions
-- Candidate answers
-- Exam results and result revision history
+These are local simulations, not real external vendor integrations.
 
-PostgreSQL stores structured application data. MinIO stores generated PDF admit cards and uploaded scan objects.
+## 7. Failure Handling
 
-## 8. Testing and Verification
+- BullMQ retry and failure handling.
+- Failed payment job tracking and manual retry endpoint.
+- Persistent outbox events.
+- Bounded allocation transaction retries.
+- Scan duplicate detection and missing-sheet tracking.
+- Simulator failure injection for notification, scanning and department workers.
 
-Automated tests use Vitest and Supertest.
+## 8. Database and Storage
+
+PostgreSQL stores candidates, payments, refunds, outbox events, centres, allocations, admit cards, scan batches, exams, questions, answers, results and revision history.
+
+MinIO stores generated admit-card PDFs and uploaded scan objects.
+
+## 9. Automated Testing
 
 Assessment scenario coverage:
 
 - Scenario 1: Payment callback idempotency.
-- Scenario 2: Centre allocation, capacity, and accessibility constraints.
-- Scenario 4: Admit-card batch generation workflow.
-- Scenario 7: Scan-batch upload tracking and duplicate detection.
+- Scenario 2: Centre allocation and capacity constraints.
+- Scenario 4: Admit-card generation.
+- Scenario 7: Scan-batch recovery and duplicate detection.
 - Scenario 10: Answer-key revision and result recalculation.
 
-Latest verified results:
+Latest verified scenario run:
+- 5 scenario test files passed.
+- 6 tests passed.
 
-- Complete test suite: 9 test files passed, 21 tests passed.
-- Assessment scenarios: 5 test files passed, 6 tests passed.
-- TypeScript production build: passed.
+## 10. Result Lookup Load Test
 
-A local admit-card PDF was generated and its MinIO object was verified.
+A local result lookup load test was executed against the running API.
 
-## 9. Limitations and Scaling Approach
+Configuration:
+- Total requests: 100
+- Concurrency: 10
+- Existing result records used: 8
 
-The current implementation is a scaled-down local demonstration.
+Measured results:
+- Successful requests: 100
+- Failed requests: 0
+- Average response time: 166.53 ms
+- P50: 37.91 ms
+- P95: 1296.89 ms
+- Throughput: 58.49 requests/second
+- HTTP status: 200 for all requests
+
+These measurements represent a local scaled-down test, not the full target workload.
+
+## 11. Limitations and Scaling Approach
 
 - No production deployment has been performed.
-- The 900,000-applicant workload has not been load tested.
 - Real payment gateway integration is not configured.
-- Full scan-processing and evaluation pipeline is not verified.
-- Production notification delivery is not implemented or verified.
-- Worker crash-and-resume behaviour has not been fully load tested.
+- SMS and WhatsApp are simulated, not real deliveries.
+- Scanning Hub and Department endpoints are simulated.
+- The 900,000-applicant workload has not been tested.
+- Full production crash recovery and large-scale resilience are not verified.
 
-For the full target workload, the proposed scaling approach includes:
+Proposed scaling approach:
 
 - Multiple stateless API instances behind a load balancer.
 - Horizontal worker scaling based on queue depth.
-- Database connection pooling, indexing, and transaction monitoring.
-- Object storage for scans and generated admit cards.
-- Idempotent processing and retry policies.
-- Monitoring API latency, errors, queue delays, and database load.
+- Database connection pooling and indexing.
+- Object storage for generated and uploaded files.
+- Monitoring API latency, errors, queue delays and database performance.
 - Staged load testing before production deployment.

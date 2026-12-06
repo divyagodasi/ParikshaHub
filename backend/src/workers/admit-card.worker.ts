@@ -1,8 +1,51 @@
+
 import { Worker } from "bullmq";
 import redisConnection from "../redis";
 import prisma from "../db";
 import { generateAdmitCardPdf } from "../storage/admit-card-pdf.service";
 import { uploadAdmitCardPdf } from "../storage/admit-card-storage.service";
+import { notificationQueue } from "../queues/notification.queue";
+
+async function enqueueNotifications(
+  candidateId: string,
+  phone: string,
+  cardNumber: string
+) {
+  const message = `Your ParikshaHub admit card ${cardNumber} has been generated.`;
+
+  await notificationQueue.addBulk([
+    {
+      name: "send-sms",
+      data: {
+        candidateId,
+        phone,
+        message,
+        channel: "SMS"
+      },
+      opts: {
+        jobId: `sms-${candidateId}`,
+        attempts: 3,
+        backoff: { type: "fixed", delay: 2000 },
+        removeOnComplete: false
+      }
+    },
+    {
+      name: "send-whatsapp",
+      data: {
+        candidateId,
+        phone,
+        message,
+        channel: "WHATSAPP"
+      },
+      opts: {
+        jobId: `whatsapp-${candidateId}`,
+        attempts: 3,
+        backoff: { type: "fixed", delay: 2000 },
+        removeOnComplete: false
+      }
+    }
+  ]);
+}
 
 const admitCardWorker = new Worker(
   "admit-card-queue",
@@ -45,8 +88,14 @@ const admitCardWorker = new Worker(
     }
 
     if (candidate.admitCard?.status === "GENERATED") {
+      await enqueueNotifications(
+        candidateId,
+        candidate.phone,
+        candidate.admitCard.cardNumber!
+      );
+
       return {
-        message: "Admit card already generated",
+        message: "Admit card already generated; notifications queued",
         candidateId,
         cardNumber: candidate.admitCard.cardNumber
       };
@@ -91,13 +140,20 @@ const admitCardWorker = new Worker(
       }
     });
 
+    await enqueueNotifications(
+      candidateId,
+      candidate.phone,
+      cardNumber
+    );
+
     console.log(`Admit card generated: ${cardNumber}`);
 
     return {
       candidateId,
       cardNumber,
       storageKey,
-      status: "GENERATED"
+      status: "GENERATED",
+      notificationsQueued: true
     };
   },
   {

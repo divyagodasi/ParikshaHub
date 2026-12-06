@@ -1,3 +1,4 @@
+
 services:
   postgres:
     image: postgres:16
@@ -10,12 +11,22 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pariksha -d parikshahub"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   redis:
     image: redis:7
     container_name: parikshahub-redis
     ports:
       - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   minio:
     image: pgsty/silo:latest
@@ -29,6 +40,125 @@ services:
       - "9001:9001"
     volumes:
       - minio_data:/data
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: parikshahub-migrate
+    environment: &backend-env
+      DATABASE_URL: postgresql://pariksha:pariksha_dev@postgres:5432/parikshahub?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_ACCESS_KEY: pariksha
+      MINIO_SECRET_KEY: pariksha_dev_123
+      MINIO_USE_SSL: "false"
+      MINIO_BUCKET: admit-cards
+    command: ["npx", "prisma", "migrate", "deploy"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  storage-init:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: parikshahub-storage-init
+    environment: *backend-env
+    command: ["node", "dist/src/storage/init-storage.js"]
+    depends_on:
+      minio:
+        condition: service_started
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: parikshahub-api
+    environment: *backend-env
+    ports:
+      - "5000:5000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+
+  outbox-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: parikshahub-outbox-worker
+    environment: *backend-env
+    command: ["node", "dist/src/workers/outbox.worker.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  payment-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: parikshahub-payment-worker
+    environment: *backend-env
+    command: ["node", "dist/src/workers/payment.worker.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  admit-card-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: parikshahub-admit-card-worker
+    environment: *backend-env
+    command: ["node", "dist/src/workers/admit-card.worker.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+
+  notification-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: parikshahub-notification-worker
+    environment: *backend-env
+    command: ["node", "dist/src/workers/notification.worker.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  scanning-hub-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: parikshahub-scanning-hub-worker
+    environment: *backend-env
+    command: ["node", "dist/src/workers/scanning-hub.worker.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  department-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: parikshahub-department-worker
+    environment: *backend-env
+    command: ["node", "dist/src/workers/department.worker.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
 
 volumes:
   postgres_data:
