@@ -46,7 +46,8 @@ paths:
                 dateOfBirth:
                   type: string
                   format: date
-                  example: "2002-05-15"
+                  example: "2002-05-15
+"
       responses:
         "201":
           description: Candidate registered
@@ -253,6 +254,15 @@ paths:
           description: Refund not found
         "409":
           description: Refund state conflict
+
+  /api/failed-jobs:
+    get:
+      summary: Get all failed payment jobs
+      responses:
+        "200":
+          description: Failed jobs retrieved successfully
+        "500":
+          description: Failed jobs retrieval failed
 
   /api/failed-jobs/{jobId}/retry:
     post:

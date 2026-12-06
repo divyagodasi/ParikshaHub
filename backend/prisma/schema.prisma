@@ -26,16 +26,43 @@ enum OutboxStatus {
   PROCESSED
 }
 
-model Candidate {
-  id          String   @id @default(uuid())
-  fullName    String
-  email       String   @unique
-  phone       String   @unique
-  dateOfBirth DateTime
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+enum AdmitCardStatus {
+  PENDING
+  GENERATED
+  FAILED
+}
 
-  payments Payment[]
+enum ScanBatchStatus {
+  UPLOADING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ScanSheetStatus {
+  PENDING
+  UPLOADED
+  PROCESSED
+  FAILED
+}
+
+model Candidate {
+  id                    String   @id @default(uuid())
+  fullName              String
+  email                 String   @unique
+  phone                 String   @unique
+  dateOfBirth           DateTime
+  district              String   @default("UNASSIGNED")
+  requiresAccessibility Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  payments       Payment[]
+  allocation     CentreAllocation?
+  admitCard      AdmitCard?
+  answers        CandidateAnswer[]
+  examResults    ExamResult[]
+  resultHistory  ResultRevisionHistory[]
 }
 
 model Payment {
@@ -64,7 +91,7 @@ model Refund {
   idempotencyKey   String       @unique
   providerRefundId String?      @unique
   createdAt        DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  updatedAt        DateTime     @updatedAt
 
   payment Payment @relation(fields: [paymentId], references: [id])
 
@@ -84,4 +111,183 @@ model OutboxEvent {
 
   @@index([status, createdAt])
   @@index([aggregateId])
+}
+
+model Centre {
+  id                 String   @id @default(uuid())
+  name               String
+  district           String
+  capacity           Int
+  accessibleCapacity Int      @default(0)
+  createdAt          DateTime @default(now())
+
+  allocations CentreAllocation[]
+
+  @@index([district])
+}
+
+model CentreAllocation {
+  id          String   @id @default(uuid())
+  candidateId String   @unique
+  centreId    String
+  shift       Int
+  createdAt   DateTime @default(now())
+
+  candidate Candidate @relation(fields: [candidateId], references: [id])
+  centre    Centre    @relation(fields: [centreId], references: [id])
+
+  @@index([centreId, shift])
+}
+
+model AdmitCard {
+  id          String          @id @default(uuid())
+  candidateId String          @unique
+  cardNumber  String?         @unique
+  status      AdmitCardStatus @default(PENDING)
+  storageKey  String?
+  generatedAt DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  candidate Candidate @relation(fields: [candidateId], references: [id])
+
+  @@index([status, createdAt])
+}
+
+model ScanBatch {
+  id             String          @id @default(uuid())
+  batchKey       String          @unique
+  totalSheets    Int
+  uploadedSheets Int             @default(0)
+  status         ScanBatchStatus @default(UPLOADING)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  sheets ScanSheet[]
+
+  @@index([status, createdAt])
+}
+
+model ScanSheet {
+  id          String          @id @default(uuid())
+  batchId     String
+  sheetNumber Int
+  storageKey  String?
+  checksum    String?
+  status      ScanSheetStatus @default(PENDING)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  batch ScanBatch @relation(fields: [batchId], references: [id])
+
+  @@unique([batchId, sheetNumber])
+  @@index([batchId, status])
+}
+
+// Scenario 10: Exam and answer-key revision
+
+model Exam {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  questions      ExamQuestion[]
+  answerRevisions AnswerKeyRevision[]
+  results        ExamResult[]
+  resultHistory  ResultRevisionHistory[]
+}
+
+model ExamQuestion {
+  id             String   @id @default(uuid())
+  examId         String
+  questionNumber Int
+  marks          Int      @default(1)
+  createdAt      DateTime @default(now())
+
+  exam     Exam              @relation(fields: [examId], references: [id])
+  answers  CandidateAnswer[]
+  keyItems AnswerKeyItem[]
+
+  @@unique([examId, questionNumber])
+  @@index([examId])
+}
+
+model AnswerKeyRevision {
+  id             String   @id @default(uuid())
+  examId         String
+  revisionNumber Int
+  createdAt      DateTime @default(now())
+  publishedAt    DateTime?
+
+  exam          Exam                    @relation(fields: [examId], references: [id])
+  items         AnswerKeyItem[]
+  results       ExamResult[]
+  resultHistory ResultRevisionHistory[]
+
+  @@unique([examId, revisionNumber])
+  @@index([examId, createdAt])
+}
+
+model AnswerKeyItem {
+  id          String  @id @default(uuid())
+  revisionId  String
+  questionId  String
+  correctOption String?
+  isDropped   Boolean @default(false)
+
+  revision AnswerKeyRevision @relation(fields: [revisionId], references: [id])
+  question ExamQuestion      @relation(fields: [questionId], references: [id])
+
+  @@unique([revisionId, questionId])
+  @@index([revisionId])
+}
+
+model CandidateAnswer {
+  id         String   @id @default(uuid())
+  candidateId String
+  questionId String
+  selectedOption String?
+  createdAt  DateTime @default(now())
+
+  candidate Candidate     @relation(fields: [candidateId], references: [id])
+  question  ExamQuestion  @relation(fields: [questionId], references: [id])
+
+  @@unique([candidateId, questionId])
+  @@index([questionId])
+}
+
+model ExamResult {
+  id             String   @id @default(uuid())
+  candidateId    String
+  examId         String
+  revisionId     String
+  marks          Int
+  revisionNumber Int
+  calculatedAt   DateTime @default(now())
+
+  candidate Candidate         @relation(fields: [candidateId], references: [id])
+  exam      Exam              @relation(fields: [examId], references: [id])
+  revision  AnswerKeyRevision @relation(fields: [revisionId], references: [id])
+
+  @@unique([candidateId, examId])
+  @@index([examId, revisionNumber])
+}
+
+model ResultRevisionHistory {
+  id                  String   @id @default(uuid())
+  candidateId         String
+  examId              String
+  revisionId          String
+  previousMarks       Int
+  newMarks            Int
+  previousRevision    Int
+  newRevision         Int
+  changedAt           DateTime @default(now())
+
+  candidate Candidate         @relation(fields: [candidateId], references: [id])
+  exam      Exam              @relation(fields: [examId], references: [id])
+  revision  AnswerKeyRevision @relation(fields: [revisionId], references: [id])
+
+  @@index([candidateId, examId, changedAt])
 }

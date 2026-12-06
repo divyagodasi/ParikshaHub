@@ -3,9 +3,11 @@
 
 ## 1. Project Overview
 
-ParikshaHub is a government recruitment examination management platform designed to manage candidate registration, payments, refunds, and background payment processing.
+ParikshaHub is a scaled-down recruitment examination management platform demonstrating candidate registration, payment and refund processing, centre allocation, admit-card generation, scan-batch tracking, and answer-key revision workflows.
 
-The backend is built using Node.js, Express, TypeScript, PostgreSQL, Prisma, Redis, and BullMQ.
+The backend uses Node.js, Express, TypeScript, PostgreSQL, Prisma, Redis, BullMQ, and MinIO.
+
+The design focuses on data consistency, idempotency, asynchronous processing, retry handling, and traceable result revisions.
 
 ## 2. Technology Stack
 
@@ -14,90 +16,122 @@ The backend is built using Node.js, Express, TypeScript, PostgreSQL, Prisma, Red
 - ORM: Prisma
 - Queue: BullMQ
 - Message Broker: Redis
+- Object Storage: MinIO
+- PDF Generation: PDFKit
+- Validation: Zod
 - Testing: Vitest and Supertest
 - Containerization: Docker Compose
 
 ## 3. Architecture
 
-The backend follows a modular architecture.
+The platform follows a modular backend architecture.
 
 Main components:
 
-- Candidate API – manages candidate registration and candidate records.
-- Payment API – creates payments, processes payment callbacks, and manages refunds.
+- Candidate API – manages candidate registration and records.
+- Payment and Refund APIs – manage payment creation, callbacks, and refunds.
+- Allocation API – allocates candidates to examination centres while respecting capacity and accessibility constraints.
+- Admit Card API and Worker – enqueue generation requests and generate PDF admit cards.
+- Scan API – tracks scan batches, uploaded sheets, checksums, and missing sheets.
+- Result API – manages exams, candidate answers, answer-key revisions, and result recalculation.
+- Outbox Worker – publishes pending database events to BullMQ.
 - Payment Worker – processes payment jobs asynchronously.
-- Outbox Worker – reads pending events from PostgreSQL and publishes jobs to BullMQ.
-- Redis – stores and manages background job queues.
-- PostgreSQL – stores candidates, payments, refunds, and outbox events.
+- PostgreSQL – stores application and examination data.
+- Redis/BullMQ – manages background jobs.
+- MinIO – stores generated admit cards and uploaded scan objects.
 
-## 4. Transactional Outbox Pattern
+## 4. Transactional Outbox and Background Processing
 
 When a payment is created:
 
 1. A database transaction creates the payment record.
-2. The same transaction creates a payment.created outbox event.
+2. The same transaction creates a payment-created outbox event.
 3. The Outbox Worker reads pending events.
-4. The worker publishes payment jobs to BullMQ.
-5. After successful queue insertion, the event is marked PROCESSED.
+4. The worker publishes corresponding jobs to BullMQ.
+5. After successful queue insertion, the event is marked processed.
 
-This prevents payment creation and event recording from becoming separate database operations.
+This reduces the risk of payment records and event publication becoming inconsistent.
 
-## 5. Idempotency
+BullMQ workers process background jobs with configured retry and failure handling.
 
-Idempotency keys are used to prevent duplicate payment and refund creation.
+## 5. Idempotency and Data Consistency
 
-- Repeated payment requests with the same key return the existing payment.
-- Repeated refund requests with the same key return the existing refund.
-- Reusing a key with conflicting details is rejected.
+The implementation includes:
 
-Payment and refund callbacks are also handled idempotently.
+- Idempotency protection for payment and refund creation.
+- Duplicate payment callback protection.
+- Unique constraints for candidate allocation and admit-card records.
+- Deterministic allocation ordering.
+- Capacity and accessibility capacity validation.
+- Duplicate scan upload detection using SHA-256 checksums.
+- Sequential answer-key revisions.
+- Transactional result recalculation and revision history.
 
 ## 6. Failure Handling and Recovery
 
-BullMQ retry configuration supports up to three attempts with a fixed two-second backoff.
+- Background jobs use retry policies.
+- Failed payment jobs can be listed through an API.
+- A manual retry endpoint can enqueue a failed job again.
+- Outbox events remain stored in PostgreSQL until processed.
+- Allocation transactions use bounded retries for serialization conflicts.
+- Scan batches track uploaded and missing sheets.
 
-Permanently failed payment jobs are moved to a failed queue.
+These mechanisms demonstrate selected failure-handling workflows. Full production crash-recovery and large-scale resilience have not been verified.
 
-A manual retry API allows failed jobs to be retried.
+## 7. Database and Storage Design
 
-The Outbox Worker polls PostgreSQL for pending events. If it is stopped, pending events remain available and can be processed after the worker restarts.
+The database includes models for:
 
-## 7. Database Design
+- Candidates
+- Payments and refunds
+- Outbox events
+- Examination centres and allocations
+- Admit cards
+- Scan batches and scan sheets
+- Exams and questions
+- Answer-key revisions
+- Candidate answers
+- Exam results and result revision history
 
-Main database models:
+PostgreSQL stores structured application data. MinIO stores generated PDF admit cards and uploaded scan objects.
 
-- Candidate
-- Payment
-- Refund
-- OutboxEvent
+## 8. Testing and Verification
 
-Payment and refund records use status fields to track their lifecycle.
+Automated tests use Vitest and Supertest.
 
-OutboxEvent stores event type, aggregate ID, payload, processing status, attempts, and error information.
+Assessment scenario coverage:
 
-## 8. Testing
+- Scenario 1: Payment callback idempotency.
+- Scenario 2: Centre allocation, capacity, and accessibility constraints.
+- Scenario 4: Admit-card batch generation workflow.
+- Scenario 7: Scan-batch upload tracking and duplicate detection.
+- Scenario 10: Answer-key revision and result recalculation.
 
-Automated tests are implemented using Vitest and Supertest.
+Latest verified results:
 
-Current test coverage includes:
+- Complete test suite: 9 test files passed, 21 tests passed.
+- Assessment scenarios: 5 test files passed, 6 tests passed.
+- TypeScript production build: passed.
 
-- Health API
-- Candidate API validation
-- Payment API validation
-- Payment idempotency
-- Refund idempotency
-- Refund validation
-- Transactional Outbox event creation
+A local admit-card PDF was generated and its MinIO object was verified.
 
-Current test result: 15 tests passed across 4 test files.
+## 9. Limitations and Scaling Approach
 
-TypeScript validation also passes using `npx tsc --noEmit`.
+The current implementation is a scaled-down local demonstration.
 
-## 9. Limitations and Future Improvements
+- No production deployment has been performed.
+- The 900,000-applicant workload has not been load tested.
+- Real payment gateway integration is not configured.
+- Full scan-processing and evaluation pipeline is not verified.
+- Production notification delivery is not implemented or verified.
+- Worker crash-and-resume behaviour has not been fully load tested.
 
-- Implement remaining examination centre allocation workflows.
-- Add admit card generation and document upload processing.
-- Implement answer sheet scanning and evaluation workflows.
-- Add notification services with SMS and WhatsApp fallback.
-- Add monitoring, structured logging, and distributed tracing.
-- Add integration and load tests for large-scale workloads.
+For the full target workload, the proposed scaling approach includes:
+
+- Multiple stateless API instances behind a load balancer.
+- Horizontal worker scaling based on queue depth.
+- Database connection pooling, indexing, and transaction monitoring.
+- Object storage for scans and generated admit cards.
+- Idempotent processing and retry policies.
+- Monitoring API latency, errors, queue delays, and database load.
+- Staged load testing before production deployment.

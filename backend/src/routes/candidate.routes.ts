@@ -17,14 +17,25 @@ router.post("/register", async (req, res) => {
       });
     }
 
-    const { fullName, email, phone, dateOfBirth } = validation.data;
+    const {
+      fullName,
+      email,
+      phone,
+      dateOfBirth,
+      district,
+      requiresAccessibility
+    } = validation.data;
 
     const candidate = await prisma.candidate.create({
       data: {
         fullName,
         email,
         phone,
-        dateOfBirth: new Date(dateOfBirth)
+        dateOfBirth: new Date(dateOfBirth),
+        ...(district && { district: district.toUpperCase() }),
+        ...(requiresAccessibility !== undefined && {
+          requiresAccessibility
+        })
       }
     });
 
@@ -108,7 +119,14 @@ router.get("/:id", async (req, res) => {
 router.put("/:id", async (req, res) => {
   try {
     const { id } = req.params;
-    const { fullName, email, phone, dateOfBirth } = req.body;
+    const {
+      fullName,
+      email,
+      phone,
+      dateOfBirth,
+      district,
+      requiresAccessibility
+    } = req.body;
 
     const candidate = await prisma.candidate.update({
       where: { id },
@@ -118,6 +136,12 @@ router.put("/:id", async (req, res) => {
         ...(phone !== undefined && { phone }),
         ...(dateOfBirth !== undefined && {
           dateOfBirth: new Date(dateOfBirth)
+        }),
+        ...(district !== undefined && {
+          district: district.trim().toUpperCase()
+        }),
+        ...(requiresAccessibility !== undefined && {
+          requiresAccessibility
         })
       }
     });

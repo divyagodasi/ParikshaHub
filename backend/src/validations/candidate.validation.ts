@@ -20,7 +20,17 @@ export const candidateRegistrationSchema = z.object({
     .refine(
       (date) => !isNaN(Date.parse(date)),
       "Please enter a valid date"
-    )
+    ),
+
+  district: z
+    .string()
+    .trim()
+    .min(2, "District must contain at least 2 characters")
+    .optional(),
+
+  requiresAccessibility: z
+    .boolean()
+    .optional()
 });
 
 export type CandidateRegistrationInput = z.infer<
